@@ -5,8 +5,13 @@ import { deformGoalNet, spawnKickSpray } from './ballPhysics.js';
 import { PITCH } from './clubsData.js';
 import { triggerGoalEruption } from './crowdReaction.js';
 
-export function applyShotPreset(shotName, state, players, ball, flow, nets, crowd) {
+export function applyShotPreset(shotName, state, players, ball, flow, nets, crowd, camera) {
   if (!shotName) return false;
+  if (camera) {
+    camera.zoom = 1;
+    camera.focusX = PITCH.cx;
+    camera.focusY = 410;
+  }
 
   // Common realistic mid-match baseline
   state.score = [2, 1];
@@ -73,8 +78,13 @@ export function applyShotPreset(shotName, state, players, ball, flow, nets, crow
   }
 
   if (shotName === 'rising') {
-    // Shot 2 (Rising Shot & Pressing): Striker unleashing a charged curled rising shot
-    // with unmistakable 3D height separation + detached turf shadow + diving Teal GK!
+    // Shot 2 (Rising Shot & Pressing — 1.48x Broadcast Action Zoom on attacking box!):
+    // Striker bending a charged rising Magnus curler over a 2-man press toward top corner!
+    if (camera) {
+      camera.zoom = 1.48;
+      camera.focusX = 995;
+      camera.focusY = 425;
+    }
     state.phase = 'play';
     state.controlledId = '0-5';
     state.shotCharge = 0.78;
@@ -128,8 +138,12 @@ export function applyShotPreset(shotName, state, players, ball, flow, nets, crow
   }
 
   if (shotName === 'goal') {
-    // Shot 3 (GOAL! Crowd Eruption): Ball bulging the right 7x4 spring-mesh net,
-    // North Stand leaping with club scarves, 95 paper confetti ribbons, GOAL! marquee & chyron!
+    // Shot 3 (GOAL! Crowd Eruption — 1.48x Broadcast Goal Zoom on right net & scarf-waving stands!):
+    if (camera) {
+      camera.zoom = 1.48;
+      camera.focusX = 995;
+      camera.focusY = 360;
+    }
     state.score = [3, 1];
     state.clockSec = 136.2; // 68:06
     state.phase = 'goal';

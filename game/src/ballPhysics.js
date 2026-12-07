@@ -286,21 +286,30 @@ export function stepBall3D(ball, dt, nets, weather, callbacks = {}) {
     return { type: 'goal', scoringTeam: 0 };
   }
 
-  // Keep ball in lively play off touchlines / goal-line outside goal mouth (arcade flow, no dead stops)
-  if (ball.y < PITCH.top + BALL_RADIUS) {
-    ball.y = PITCH.top + BALL_RADIUS;
-    ball.vy = Math.abs(ball.vy) * 0.68;
-  } else if (ball.y > PITCH.bottom - BALL_RADIUS) {
-    ball.y = PITCH.bottom - BALL_RADIUS;
-    ball.vy = -Math.abs(ball.vy) * 0.68;
+  // Full Laws of Football: touchlines -> Throw-In; goal line outside posts -> Corner / Goal Kick
+  if (ball.y < PITCH.top - 4 || ball.y > PITCH.bottom + 4) {
+    const outY = ball.y < PITCH.top ? PITCH.top + 6 : PITCH.bottom - 6;
+    const outX = Math.max(PITCH.left + 22, Math.min(PITCH.right - 22, ball.x));
+    const awardTeam = ball.lastTouchTeam === 0 ? 1 : 0;
+    return { type: 'throwin', team: awardTeam, x: outX, y: outY };
   }
 
-  if (ball.x < PITCH.left + BALL_RADIUS && (!inGoalMouthY || !underCrossbar)) {
-    ball.x = PITCH.left + BALL_RADIUS;
-    ball.vx = Math.abs(ball.vx) * 0.68;
-  } else if (ball.x > PITCH.right - BALL_RADIUS && (!inGoalMouthY || !underCrossbar)) {
-    ball.x = PITCH.right - BALL_RADIUS;
-    ball.vx = -Math.abs(ball.vx) * 0.68;
+  if (ball.x < PITCH.left - 4 && (!inGoalMouthY || !underCrossbar)) {
+    // Left goal line (Home defends left): if Home touched last -> Away Corner, else Home Goal Kick
+    if (ball.lastTouchTeam === 0) {
+      const cy = ball.y < PITCH.cy ? PITCH.top + 8 : PITCH.bottom - 8;
+      return { type: 'corner', team: 1, x: PITCH.left + 8, y: cy };
+    }
+    return { type: 'goalkick', team: 0, x: PITCH.left + 44, y: PITCH.cy };
+  }
+
+  if (ball.x > PITCH.right + 4 && (!inGoalMouthY || !underCrossbar)) {
+    // Right goal line (Away defends right): if Away touched last -> Home Corner, else Away Goal Kick
+    if (ball.lastTouchTeam === 1) {
+      const cy = ball.y < PITCH.cy ? PITCH.top + 8 : PITCH.bottom - 8;
+      return { type: 'corner', team: 0, x: PITCH.right - 8, y: cy };
+    }
+    return { type: 'goalkick', team: 1, x: PITCH.right - 44, y: PITCH.cy };
   }
 
   return null;

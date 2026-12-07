@@ -21,30 +21,34 @@ export function bakePitchCanvas(stadium) {
   const ctx = off.getContext('2d');
   const rng = mulberry32(19740615);
 
-  // 1. Stadium apron & cinder track surround (y = 148..756)
+  // 1. Stadium apron, 360-degree West/East end-zone terraces & cinder track surround (y = 148..756)
   ctx.fillStyle = stadium.apron;
   ctx.fillRect(0, 148, PITCH.width, 608);
 
   // Subtle cinder track border hugging pitch + warm-ochre curved track lane lines
   ctx.fillStyle = stadium.cinder;
-  ctx.fillRect(28, 178, PITCH.width - 56, 566);
+  ctx.fillRect(32, 178, PITCH.width - 64, 566);
 
   // Subtle curved cinder lane markings in end-zones
   ctx.strokeStyle = 'rgba(222, 206, 178, 0.22)';
   ctx.lineWidth = 1.4;
-  ctx.strokeRect(36, 185, PITCH.width - 72, 552);
-  ctx.strokeRect(46, 193, PITCH.width - 92, 536);
+  ctx.strokeRect(40, 185, PITCH.width - 80, 552);
+  ctx.strokeRect(48, 193, PITCH.width - 96, 536);
 
   // Stone curb lip framing the grass
   ctx.strokeStyle = '#9E9789';
   ctx.lineWidth = 3;
-  ctx.strokeRect(28, 178, PITCH.width - 56, 566);
+  ctx.strokeRect(32, 178, PITCH.width - 64, 566);
+
+  // West & East End-Zone Terraces (packed 1974 standing-room curves behind both goals!)
+  drawEndZoneTerrace(ctx, rng, 0, 30, '#D63829', '#F7EFE0');
+  drawEndZoneTerrace(ctx, rng, PITCH.width - 30, 30, '#1F4A8A', '#EAB942');
 
   // Muted low-contrast pitchside photographers & ball-boys behind each end-zone
-  drawEndZoneCrew(ctx, 52, 275);
-  drawEndZoneCrew(ctx, 52, 642);
-  drawEndZoneCrew(ctx, 1226, 275);
-  drawEndZoneCrew(ctx, 1226, 642);
+  drawEndZoneCrew(ctx, 56, 275);
+  drawEndZoneCrew(ctx, 56, 642);
+  drawEndZoneCrew(ctx, 1222, 275);
+  drawEndZoneCrew(ctx, 1222, 642);
 
   // Handcrafted 1974 pitched-roof team dugouts + seated subs + standing manager
   drawDugout(ctx, 246, 178, 134, 21, '#D63829', '#F7EFE0');
@@ -108,13 +112,25 @@ export function bakePitchCanvas(stadium) {
   ctx.fillStyle = roofShadow;
   ctx.fill();
 
-  // Warm Kodak Ektachrome golden-afternoon sunlight wash from bottom-right
+  // Warm Kodak Ektachrome golden-afternoon sunlight wash + subtle diagonal sunbeams
   const sunWash = ctx.createLinearGradient(PITCH.right, PITCH.bottom, PITCH.left, PITCH.top);
   sunWash.addColorStop(0, stadium.sunTint);
   sunWash.addColorStop(0.55, 'rgba(255, 240, 196, 0.03)');
   sunWash.addColorStop(1, 'rgba(255, 240, 196, 0)');
   ctx.fillStyle = sunWash;
   ctx.fillRect(PITCH.left, PITCH.top, PITCH.fieldW, PITCH.fieldH);
+
+  // Three soft diagonal late-afternoon sunbeams across the pitch
+  ctx.fillStyle = 'rgba(255, 242, 200, 0.045)';
+  for (const bx of [260, 620, 960]) {
+    ctx.beginPath();
+    ctx.moveTo(bx, PITCH.top);
+    ctx.lineTo(bx + 115, PITCH.top);
+    ctx.lineTo(bx - 65, PITCH.bottom);
+    ctx.lineTo(bx - 180, PITCH.bottom);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // Subtle lithograph paper-tooth grain
   for (let i = 0; i < 4200; i++) {
@@ -172,6 +188,37 @@ function drawDugout(ctx, x, y, w, h, primary, secondary) {
   ctx.beginPath();
   ctx.arc(mx, my - 6.5, 2.8, 0, Math.PI * 2);
   ctx.fill();
+}
+
+function drawEndZoneTerrace(ctx, rng, x, w, scarfA, scarfB) {
+  // Two stepped vertical concrete terrace strips + dense crowd dots + iron crush rail
+  ctx.fillStyle = '#9C9486';
+  ctx.fillRect(x, 176, w, 574);
+  ctx.fillStyle = '#7E776B';
+  ctx.fillRect(x === 0 ? x + 15 : x, 176, 15, 574);
+
+  const coats = ['#D8C9B0', '#4A5D73', scarfA, '#3F5B48', scarfB, '#6B4C3E'];
+  for (let row = 0; row < 2; row++) {
+    const cx = x + 7 + row * 14;
+    for (let cy = 190; cy < 738; cy += 13) {
+      const coat = coats[Math.floor(rng() * coats.length)];
+      ctx.fillStyle = coat;
+      ctx.fillRect(cx - 4, cy - 3, 8, 7);
+      ctx.fillStyle = '#DFB694';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Crush barrier rail separating terrace from cinder track
+  const railX = x === 0 ? x + w - 1 : x + 1;
+  ctx.strokeStyle = '#2B333A';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(railX, 176);
+  ctx.lineTo(railX, 750);
+  ctx.stroke();
 }
 
 function drawEndZoneCrew(ctx, x, y) {

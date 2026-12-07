@@ -534,6 +534,15 @@ export function drawFullTimeBroadsheet(ctx, state, flow) {
     by + 462,
   );
 
+  ctx.fillStyle = '#524B42';
+  ctx.font = '700 9.5px "Trebuchet MS", "Segoe UI", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(
+    '6v6 FULL LAWS  ·  THROW-INS  ·  CORNERS  ·  FREE KICK WALLS  ·  6 CLUBS  ·  3 STADIUMS',
+    lx,
+    by + 534,
+  );
+
   // Bottom CTA buttons
   const primaryLabel =
     state.cup.round === 'SEMI-FINAL' && state.score[0] >= state.score[1]

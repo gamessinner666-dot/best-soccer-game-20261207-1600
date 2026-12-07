@@ -32,6 +32,13 @@ import {
   stepMatchClock,
 } from './matchRules.js';
 import {
+  clearSetPiece,
+  createSetPieceState,
+  drawSetPieceBadge,
+  stepSetPieceAI,
+  triggerSetPiece,
+} from './setPieces.js';
+import {
   bakePitchCanvas,
   drawCornerFlags,
   drawGoalStructure,
@@ -72,6 +79,8 @@ let ball = createBall();
 let flow = createFlowState();
 let nets = [createGoalNet(0), createGoalNet(1)];
 let crowd = createStadiumCrowd(state.homeClub, state.awayClub);
+let setPiece = createSetPieceState();
+let camera = { zoom: 1, focusX: PITCH.cx, focusY: 410 };
 let pitchCanvas = bakePitchCanvas(state.stadium);
 let uiHits = {};
 
@@ -88,6 +97,10 @@ function setupKickoff(kickoffTeam = 0) {
   state.isChargingShot = false;
   state.shotCharge = 0;
   state.phase = 'play';
+  clearSetPiece(setPiece);
+  camera.zoom = 1;
+  camera.focusX = PITCH.cx;
+  camera.focusY = 410;
   audio.playRefereeWhistle(1);
 }
 
@@ -194,6 +207,7 @@ const input = createInputController(canvas, {
       }
       const bonus = getFlowShotBonus(flow, 0);
       kickGroundPass(ball, ctrl, dx, dy, power, target?.id ?? null, bonus.passSpeedMult);
+      clearSetPiece(setPiece);
       ctrl.kickAnim = 0.22;
       state.stats.passes[0] += 1;
       audio.playBallThump(0.55);
@@ -221,6 +235,7 @@ const input = createInputController(canvas, {
         power = Math.max(0.35, Math.min(1, dist / 390));
       }
       kickThroughLob(ball, ctrl, dx, dy, power, target?.id ?? null);
+      clearSetPiece(setPiece);
       ctrl.kickAnim = 0.24;
       state.stats.passes[0] += 1;
       audio.playBallThump(0.72);
@@ -262,6 +277,7 @@ const input = createInputController(canvas, {
       const fat = getFatiguePenalty(ctrl);
       const spread = (Math.sin(state.elapsed * 37) * fat.accuracySpreadRad) * bonus.accuracyMult;
       kickRisingShot(ball, ctrl, aim.x, aim.y, state.shotCharge, curveInput, bonus, spread);
+      clearSetPiece(setPiece);
       ctrl.kickAnim = 0.28;
       state.stats.shots[0] += 1;
       if (aim.x > 0.35) state.stats.onTarget[0] += 1;
@@ -469,6 +485,12 @@ function stepSimulation(rawDt) {
       onNetSwish: () => audio.playNetSwish(),
       onPostClang: () => audio.playGoalpostClang(),
     });
+    // Smooth broadcast zoom onto the goalmouth & celebrating crowd
+    const targetZ = 1.46;
+    const targetX = ball.x > PITCH.cx ? 975 : 305;
+    camera.zoom += (targetZ - camera.zoom) * Math.min(1, rawDt * 4.5);
+    camera.focusX += (targetX - camera.focusX) * Math.min(1, rawDt * 4.5);
+    camera.focusY += (385 - camera.focusY) * Math.min(1, rawDt * 4.5);
     state.goalTimer -= rawDt;
     if (state.goalTimer <= 0) {
       setupKickoff(state.kickoffTeam);
@@ -478,7 +500,19 @@ function stepSimulation(rawDt) {
 
   if (state.phase !== 'play') return;
 
-  stepControlledPlayer(dt);
+  // Smooth broadcast zoom on attacking shots in final third; wide full-pitch in midfield
+  const attackingBoxShot =
+    ball.kind === 'shot' && (ball.x > PITCH.right - 260 || ball.x < PITCH.left + 260);
+  const desiredZoom = attackingBoxShot ? 1.38 : 1.0;
+  const desiredFx = attackingBoxShot ? (ball.x > PITCH.cx ? 960 : 320) : PITCH.cx;
+  const desiredFy = attackingBoxShot ? 410 : 410;
+  camera.zoom += (desiredZoom - camera.zoom) * Math.min(1, rawDt * 3.8);
+  camera.focusX += (desiredFx - camera.focusX) * Math.min(1, rawDt * 3.8);
+  camera.focusY += (desiredFy - camera.focusY) * Math.min(1, rawDt * 3.8);
+
+  if (!setPiece.active || setPiece.team === 0) {
+    stepControlledPlayer(dt);
+  }
 
   const aiActions = {
     onAIPass(passer, target, dx, dy) {
@@ -498,9 +532,14 @@ function stepSimulation(rawDt) {
     },
   };
 
+  if (setPiece.active) {
+    stepSetPieceAI(setPiece, dt, players, aiActions);
+  }
+
   for (const p of players) {
     if (p.id === state.controlledId) continue;
     if (p.kickAnim > 0) p.kickAnim = Math.max(0, p.kickAnim - dt);
+    if (setPiece.active && (p.id === setPiece.takerId || setPiece.wallIds.includes(p.id))) continue;
     if (p.role === 'GK') stepGoalkeeperAI(p, ball, players, dt, aiActions);
     else stepOutfieldAI(p, state, ball, players, dt, aiActions);
   }
@@ -512,6 +551,7 @@ function stepSimulation(rawDt) {
   });
 
   if (event && event.type === 'goal') {
+    clearSetPiece(setPiece);
     state.isChargingShot = false;
     state.shotCharge = 0;
     const scorer = players.find((p) => p.id === ball.lastTouchPlayerId && p.team === event.scoringTeam);
@@ -525,6 +565,12 @@ function stepSimulation(rawDt) {
       event.scoringTeam === 0 ? PITCH.right : PITCH.left,
     );
     audio.playCrowdGoalRoar();
+    audio.playRefereeWhistle(1);
+    return;
+  }
+
+  if (event && (event.type === 'throwin' || event.type === 'corner' || event.type === 'goalkick')) {
+    triggerSetPiece(setPiece, event.type, event.team, event.x, event.y, players, ball, state);
     audio.playRefereeWhistle(1);
     return;
   }
@@ -544,23 +590,33 @@ function stepSimulation(rawDt) {
 function renderFrame() {
   ctx.clearRect(0, 0, PITCH.width, PITCH.height);
 
+  // World-space Broadcast Action Camera (1.0x wide in midfield; 1.48x dramatic box zoom on shots/goals)
+  ctx.save();
+  if (camera.zoom > 1.005) {
+    const z = camera.zoom;
+    const halfW = PITCH.width / (2 * z);
+    const halfH = 756 / (2 * z);
+    const cx = Math.max(halfW, Math.min(PITCH.width - halfW, camera.focusX));
+    const cy = Math.max(halfH, Math.min(756 - halfH, camera.focusY));
+    ctx.translate(PITCH.width / 2, 756 / 2);
+    ctx.scale(z, z);
+    ctx.translate(-cx, -cy);
+  }
+
   // 1. North Stand terraces + 300+ animated spectators + roof overhang
   drawNorthStandAndCrowd(ctx, crowd, state.elapsed, ball);
 
-  // 2. Integrated brass/slate flip-board scoreboard mounted into North Stand fascia
-  drawFlipScoreboard(ctx, state, flow);
-
-  // 3. Offscreen-baked sunlit 1974 gouache pitch, hoardings, dugouts & roof shadow
+  // 2. Offscreen-baked sunlit 1974 gouache pitch, 360 terraces, hoardings, dugouts & sunbeams
   ctx.drawImage(pitchCanvas, 0, 148, PITCH.width, 608, 0, 148, PITCH.width, 608);
 
-  // 4. Back layers of both 3D stanchion goals & spring-mesh nets
+  // 3. Back layers of both 3D stanchion goals & spring-mesh nets
   drawGoalStructure(ctx, nets[0], 'back');
   drawGoalStructure(ctx, nets[1], 'back');
 
-  // 5. Fluttering corner flags
+  // 4. Fluttering corner flags
   drawCornerFlags(ctx, state.elapsed);
 
-  // 6. Diegetic tactical overlays (passing lane, press cover-shadow, stamina & charge arcs)
+  // 5. Diegetic tactical overlays (passing lane, press cover-shadow, stamina & charge arcs)
   const ctrl = getControlledPlayer();
   const aim = input.getAimVector(ctrl);
   const passTarget = findBestPassTarget(ctrl, aim.x, aim.y, players);
@@ -568,15 +624,20 @@ function renderFrame() {
     drawTacticalOverlays(ctx, state, players, ball, passTarget, aim);
   }
 
-  // 7. Strict Y-sorted 2.5D articulated players & 3D Telstar ball with dual-track ribbon
+  // 6. Strict Y-sorted 2.5D articulated players & 3D Telstar ball with dual-track ribbon
   drawBallAndPlayersSorted(ctx, state, players, ball);
 
-  // 8. Front white goalposts & crossbars layered cleanly over ball/keepers inside goal
+  // 7. Front white goalposts & crossbars layered cleanly over ball/keepers inside goal
   drawGoalStructure(ctx, nets[0], 'front');
   drawGoalStructure(ctx, nets[1], 'front');
 
-  // 9. Tumbling 1974 paper ticker-tape confetti on goals
+  // 8. Tumbling 1974 paper ticker-tape confetti on goals
   drawGoalConfetti(ctx, crowd);
+  ctx.restore();
+
+  // Screen-space Broadcast Furniture (always crisp and legible regardless of zoom)
+  drawFlipScoreboard(ctx, state, flow);
+  drawSetPieceBadge(ctx, setPiece);
 
   // 10. Ultra-minimal bottom tactical strip (y = 756..800)
   drawBottomTacticalStrip(ctx, state, players, flow, audio.isMuted());
@@ -601,7 +662,7 @@ function renderFrame() {
 
 // Deterministic screenshot mode vs live 60fps broadcast loop
 if (shotMode) {
-  applyShotPreset(shotMode, state, players, ball, flow, nets, crowd);
+  applyShotPreset(shotMode, state, players, ball, flow, nets, crowd, camera);
   renderFrame();
 } else {
   let lastTs = performance.now();
